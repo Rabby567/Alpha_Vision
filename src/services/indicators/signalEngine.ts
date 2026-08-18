@@ -464,6 +464,64 @@ export function getSignalStrength(score: number): number {
   return Math.min(100, Math.abs(score));
 }
 
+export type SignalExplanationItem = {
+  key: keyof SignalBreakdown;
+  label: string;
+  score: number;
+  state: "BULLISH" | "BEARISH" | "NEUTRAL";
+};
+
+export function getSignalExplanation(
+  result: SignalResult
+): SignalExplanationItem[] {
+  const items: Array<{
+    key: keyof SignalBreakdown;
+    label: string;
+  }> = [
+    { key: "smaEma", label: "SMA/EMA" },
+    { key: "priceVsEma", label: "Price/EMA" },
+    { key: "candle", label: "Candle" },
+    { key: "rsi", label: "RSI" },
+    { key: "macd", label: "MACD" },
+  ];
+
+  return items.map(({ key, label }) => {
+    const score = result.breakdown[key];
+
+    return {
+      key,
+      label,
+      score,
+      state:
+        score > 0
+          ? "BULLISH"
+          : score < 0
+            ? "BEARISH"
+            : "NEUTRAL",
+    };
+  });
+}
+
+export function getSignalBias(
+  result: SignalResult
+): "BULLISH" | "BEARISH" | "MIXED" {
+  if (
+    result.bullishConfirmations >
+    result.bearishConfirmations
+  ) {
+    return "BULLISH";
+  }
+
+  if (
+    result.bearishConfirmations >
+    result.bullishConfirmations
+  ) {
+    return "BEARISH";
+  }
+
+  return "MIXED";
+}
+
 // ============================================================
 // HELPERS
 // ============================================================

@@ -33,6 +33,8 @@ import {
 import {
   calculateHistoricalSignals,
   calculateSignal,
+  getSignalBias,
+  getSignalExplanation,
   type SignalAction,
   type SignalResult,
 } from "../../services/indicators/signalEngine";
@@ -107,6 +109,11 @@ export default function PriceChart({
     useState(true);
 
   const [showIndicatorMenu, setShowIndicatorMenu] =
+    useState(false);
+
+  // Signal explanation is collapsed by default so the panel
+  // stays compact and does not cover the latest candles.
+  const [showSignalDetails, setShowSignalDetails] =
     useState(false);
 
   // ----------------------------------------------------------
@@ -791,6 +798,31 @@ export default function PriceChart({
     Math.abs(currentSignal.score)
   );
 
+  const signalExplanation =
+    useMemo(
+      () => getSignalExplanation(currentSignal),
+      [currentSignal]
+    );
+
+  const signalBias =
+    getSignalBias(currentSignal);
+
+  const signalReason =
+    currentSignal.action === "BUY" ||
+    currentSignal.action === "STRONG BUY"
+      ? "Bullish confluence is dominant."
+      : currentSignal.action === "SELL" ||
+          currentSignal.action === "STRONG SELL"
+        ? "Bearish confluence is dominant."
+        : signalBias === "BULLISH"
+          ? "Bullish evidence is stronger, but not enough for BUY."
+          : signalBias === "BEARISH"
+            ? "Bearish evidence is stronger, but not enough for SELL."
+            : "The indicators are mixed, so the engine stays neutral.";
+
+  const formatSignalScore = (score: number) =>
+    `${score > 0 ? "+" : ""}${score}`;
+
   // ----------------------------------------------------------
   // Loading
   // ----------------------------------------------------------
@@ -884,7 +916,7 @@ export default function PriceChart({
         </button>
 
         {showIndicatorMenu && (
-          <div className="absolute right-0 mt-2 w-72 rounded-lg border border-slate-700 bg-slate-800/98 p-3 shadow-2xl">
+          <div className="absolute right-0 mt-2 w-64 max-h-[330px] overflow-y-auto rounded-lg border border-slate-700 bg-slate-800/98 p-2.5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-semibold text-white">
                 Technical Indicators
@@ -902,7 +934,7 @@ export default function PriceChart({
             </div>
 
             {/* SMA */}
-            <div className="mb-3 rounded-md border border-slate-700 bg-slate-900/50 p-2.5">
+            <div className="mb-2 rounded-md border border-slate-700 bg-slate-900/50 p-2">
               <div className="flex items-center justify-between gap-3">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -944,7 +976,7 @@ export default function PriceChart({
             </div>
 
             {/* EMA */}
-            <div className="mb-3 rounded-md border border-slate-700 bg-slate-900/50 p-2.5">
+            <div className="mb-2 rounded-md border border-slate-700 bg-slate-900/50 p-2">
               <div className="flex items-center justify-between gap-3">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -985,141 +1017,145 @@ export default function PriceChart({
               </div>
             </div>
 
-            {/* Signal engine */}
-            <div className="mb-3 rounded-md border border-slate-700 bg-slate-900/50 p-2.5">
-              <label className="flex cursor-pointer items-center justify-between gap-3">
-                <span className="flex items-center gap-2">
+            {/* Compact signal engine */}
+            <div className="mb-2 rounded-md border border-slate-700 bg-slate-900/50 p-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex min-w-0 cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
                     checked={signalsEnabled}
                     onChange={(event) =>
-                      setSignalsEnabled(
-                        event.target.checked
-                      )
+                      setSignalsEnabled(event.target.checked)
                     }
                     className="h-3.5 w-3.5 accent-emerald-500"
                   />
-
                   <span className="text-xs font-medium text-slate-200">
                     Signal Engine
                   </span>
-                </span>
+                </label>
 
                 <span
-                  className={`text-[10px] font-semibold ${
-                    signalClass(
-                      currentSignal.action
-                    )
-                  } rounded px-1.5 py-0.5`}
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${signalClass(
+                    currentSignal.action
+                  )}`}
                 >
                   {currentSignal.action}
                 </span>
-              </label>
-
-              <div className="mt-3 space-y-2">
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
-                  <span>Strength</span>
-                  <span>
-                    {currentSignal.score > 0
-                      ? "+"
-                      : ""}
-                    {currentSignal.score}/100
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
-                  <span>Confirmations</span>
-                  <span>
-                    {currentSignal.confirmationCount}/5
-                    {" "}
-                    {currentSignal.bullishConfirmations > currentSignal.bearishConfirmations
-                      ? "Bullish"
-                      : currentSignal.bearishConfirmations > currentSignal.bullishConfirmations
-                        ? "Bearish"
-                        : "Mixed"}
-                  </span>
-                </div>
-
-                <div className="h-1.5 overflow-hidden rounded-full bg-slate-700">
-                  <div
-                    className={`h-full ${
-                      currentSignal.score >= 0
-                        ? "bg-emerald-500"
-                        : "bg-red-500"
-                    }`}
-                    style={{
-                      width: `${scoreBarWidth}%`,
-                    }}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[9px] text-slate-500">
-                  <span>
-                    SMA/EMA:{" "}
-                    {currentSignal.breakdown.smaEma >
-                    0
-                      ? "+"
-                      : ""}
-                    {
-                      currentSignal.breakdown
-                        .smaEma
-                    }
-                  </span>
-
-                  <span>
-                    Price/EMA:{" "}
-                    {currentSignal.breakdown
-                      .priceVsEma > 0
-                      ? "+"
-                      : ""}
-                    {
-                      currentSignal.breakdown
-                        .priceVsEma
-                    }
-                  </span>
-
-                  <span>
-                    Candle:{" "}
-                    {currentSignal.breakdown
-                      .candle > 0
-                      ? "+"
-                      : ""}
-                    {
-                      currentSignal.breakdown
-                        .candle
-                    }
-                  </span>
-
-                  <span>
-                    RSI:{" "}
-                    {currentSignal.breakdown.rsi >
-                    0
-                      ? "+"
-                      : ""}
-                    {currentSignal.breakdown.rsi}
-                  </span>
-
-                  <span>
-                    MACD:{" "}
-                    {currentSignal.breakdown.macd >
-                    0
-                      ? "+"
-                      : ""}
-                    {
-                      currentSignal.breakdown
-                        .macd
-                    }
-                  </span>
-                </div>
               </div>
-            </div>
 
-            <div className="text-[10px] leading-4 text-slate-500">
-              {timeframe} signal uses SMA/EMA,
-              price vs EMA, candle confirmation,
-              RSI 14 and MACD 12/26/9.
-              Signals are research confirmations,
-              not guaranteed trade outcomes.
+              {signalsEnabled && (
+                <div className="mt-2.5 space-y-2">
+                  <div className="flex items-end justify-between">
+                    <div>
+                      <div className="text-[9px] uppercase tracking-wide text-slate-500">
+                        Strength
+                      </div>
+                      <div className="text-sm font-semibold text-slate-100">
+                        {formatSignalScore(currentSignal.score)}
+                        <span className="text-[9px] font-normal text-slate-500">
+                          /100
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <div className="text-[9px] uppercase tracking-wide text-slate-500">
+                        Confirmations
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-300">
+                        {currentSignal.confirmationCount}/5
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="h-1 overflow-hidden rounded-full bg-slate-700">
+                    <div
+                      className={`h-full ${
+                        currentSignal.score >= 0
+                          ? "bg-emerald-500"
+                          : "bg-red-500"
+                      }`}
+                      style={{
+                        width: `${scoreBarWidth}%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[9px]">
+                    {signalExplanation.map((item) => (
+                      <span
+                        key={item.key}
+                        className={
+                          item.state === "BULLISH"
+                            ? "text-emerald-400"
+                            : item.state === "BEARISH"
+                              ? "text-red-400"
+                              : "text-slate-500"
+                        }
+                      >
+                        {item.label} {formatSignalScore(item.score)}
+                      </span>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShowSignalDetails((open) => !open)
+                    }
+                    className="flex w-full items-center justify-between rounded border border-slate-700 bg-slate-800/70 px-2 py-1 text-[9px] font-medium text-slate-400 transition-colors hover:bg-slate-700 hover:text-white"
+                  >
+                    <span>Why this signal?</span>
+                    <span>
+                      {showSignalDetails ? "▲" : "▼"}
+                    </span>
+                  </button>
+
+                  {showSignalDetails && (
+                    <div className="space-y-1.5 rounded border border-slate-700/80 bg-slate-950/50 p-2">
+                      <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                        Signal explanation
+                      </div>
+
+                      {signalExplanation.map((item) => (
+                        <div
+                          key={`detail-${item.key}`}
+                          className="flex items-center justify-between gap-2 text-[9px]"
+                        >
+                          <span className="text-slate-400">
+                            {item.label}
+                          </span>
+
+                          <span
+                            className={
+                              item.state === "BULLISH"
+                                ? "font-medium text-emerald-400"
+                                : item.state === "BEARISH"
+                                  ? "font-medium text-red-400"
+                                  : "font-medium text-slate-500"
+                            }
+                          >
+                            {item.state === "BULLISH"
+                              ? "Bullish"
+                              : item.state === "BEARISH"
+                                ? "Bearish"
+                                : "Neutral"}{" "}
+                            ({formatSignalScore(item.score)})
+                          </span>
+                        </div>
+                      ))}
+
+                      <div className="border-t border-slate-800 pt-1.5 text-[9px] leading-4 text-slate-500">
+                        {signalReason}
+                      </div>
+
+                      <div className="text-[9px] leading-4 text-slate-600">
+                        {timeframe} • RSI 14 • MACD 12/26/9
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
