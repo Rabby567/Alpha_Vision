@@ -1,13 +1,10 @@
 // ============================================================
 // CHARTS PAGE
-// AlphaVision-এর main chart analysis page
+// AlphaVision
 //
-// Features:
-// - Binance real-time market data
-// - Real historical candlestick data
-// - Live WebSocket candle updates
-// - Timeframe switching
-// - Live selected symbol price
+// The selected MarketInstrument comes from AppLayout.
+// Crypto -> Binance Spot live data.
+// Forex -> catalog entry only until a Forex provider is added.
 // ============================================================
 
 import { useEffect, useState } from "react";
@@ -18,484 +15,234 @@ import PriceChart from "../../components/Charts/PriceChart";
 import MarketStats from "../../components/Charts/MarketStats";
 
 import {
-  getHistoricalKlines,
-  getBinanceTicker,
-  getMarketCap,
   createBinanceKlineStream,
+  getBinanceTicker,
+  getHistoricalKlines,
+  getMarketCap,
   type BinanceCandle,
-  type BinanceTicker,
   type BinanceKlineUpdate,
+  type BinanceTicker,
 } from "../../services/binanceMarket";
 
+import type { MarketInstrument } from "../../services/marketCatalog";
 
-// ============================================================
-// CHARTS PAGE PROPS
-// ============================================================
-
-interface ChartsPageProps {
-  selectedSymbol: string;
-}
-
-
-// ============================================================
-// CHARTS PAGE COMPONENT
-// ============================================================
+type ChartsPageProps = {
+  selectedMarket: MarketInstrument;
+};
 
 export default function ChartsPage({
-  selectedSymbol,
+  selectedMarket,
 }: ChartsPageProps) {
-
-  // ==========================================================
-  // TIMEFRAME STATE
-  // ==========================================================
-
   const [timeframe, setTimeframe] =
     useState("1H");
-
-
-  // ==========================================================
-  // HISTORICAL + LIVE CANDLE STATE
-  // ==========================================================
 
   const [candles, setCandles] =
     useState<BinanceCandle[]>([]);
 
-
-  // ==========================================================
-  // BINANCE TICKER STATE
-  // ==========================================================
-
   const [ticker, setTicker] =
     useState<BinanceTicker | null>(null);
 
-    const [marketCap, setMarketCap] =
-  useState<number | null>(null);
-
-
-  // ==========================================================
-  // ERROR STATE
-  // ==========================================================
+  const [marketCap, setMarketCap] =
+    useState<number | null>(null);
 
   const [error, setError] =
     useState<string | null>(null);
 
-
-  // ==========================================================
-  // LOAD HISTORICAL DATA + START WEBSOCKET
-  // ==========================================================
+  const activeSymbol = selectedMarket.symbol;
 
   useEffect(() => {
-
     let cancelled = false;
-
     let socket: WebSocket | null = null;
 
-
-    // ========================================================
-    // LOAD BINANCE DATA
-    // ========================================================
-
-    async function loadBinanceData() {
-
-      try {
-
-        // ----------------------------------------------------
-        // RESET ERROR
-        // ----------------------------------------------------
-
-        setError(null);
-
-
-        // ----------------------------------------------------
-        // GET CURRENT 24H TICKER
-        // ----------------------------------------------------
-
-        const marketTicker =
-          await getBinanceTicker(
-            selectedSymbol
-          );
-
-
-        if (cancelled) {
-          return;
-        }
-
-
-        // ----------------------------------------------------
-        // SAVE INITIAL TICKER
-        // ----------------------------------------------------
-
-        setTicker(
-          marketTicker
-        );
-
-
-        // ------------------------------------------------------
-// GET MARKET CAP
-// ------------------------------------------------------
-
-const currentMarketCap =
-  await getMarketCap(
-    selectedSymbol
-  );
-
-setMarketCap(
-  currentMarketCap
-);
-
-
-        // ----------------------------------------------------
-        // GET HISTORICAL CANDLES
-        //
-        // Research chart-এর জন্য 5000 candle।
-        // ----------------------------------------------------
-
-        const fetchedCandles =
-          await getHistoricalKlines(
-            selectedSymbol,
-            timeframe,
-            5000
-          );
-
-
-        if (cancelled) {
-          return;
-        }
-
-
-        // ----------------------------------------------------
-        // SAVE HISTORICAL CANDLES
-        // ----------------------------------------------------
-
-        setCandles(
-          fetchedCandles
-        );
-
-
-        // ====================================================
-        // START BINANCE WEBSOCKET
-        //
-        // Historical data load হওয়ার পর live stream শুরু হবে।
-        // ====================================================
-
-        socket =
-          createBinanceKlineStream(
-            selectedSymbol,
-            timeframe,
-
-            // ------------------------------------------------
-            // LIVE CANDLE UPDATE
-            // ------------------------------------------------
-
-            (liveCandle: BinanceKlineUpdate) => {
-
-              if (cancelled) {
-                return;
-              }
-
-
-              // ==============================================
-              // UPDATE LIVE PRICE
-              // ==============================================
-
-              setTicker((previousTicker) => {
-
-                if (!previousTicker) {
-                  return previousTicker;
-                }
-
-
-                const newPrice =
-                  liveCandle.close;
-
-
-                // --------------------------------------------
-                // Keep the original 24h baseline price
-                // --------------------------------------------
-
-                const baselinePrice =
-                  previousTicker.price -
-                  previousTicker.priceChange;
-
-
-                const newPriceChange =
-                  newPrice -
-                  baselinePrice;
-
-
-                const newPriceChangePercent =
-                  baselinePrice !== 0
-                    ? (newPriceChange / baselinePrice) * 100
-                    : previousTicker.priceChangePercent;
-
-
-                return {
-                  ...previousTicker,
-
-                  price: newPrice,
-
-                  priceChange:
-                    newPriceChange,
-
-                  priceChangePercent:
-                    newPriceChangePercent,
-                };
-
-              });
-
-
-              // ==============================================
-              // UPDATE CANDLES
-              // ==============================================
-
-              setCandles((previousCandles) => {
-
-                if (
-                  previousCandles.length === 0
-                ) {
-
-                  return [
-                    {
-                      openTime:
-                        liveCandle.openTime,
-
-                      open:
-                        liveCandle.open,
-
-                      high:
-                        liveCandle.high,
-
-                      low:
-                        liveCandle.low,
-
-                      close:
-                        liveCandle.close,
-
-                      volume:
-                        liveCandle.volume,
-
-                      closeTime:
-                        liveCandle.closeTime,
-                    },
-                  ];
-
-                }
-
-
-                const lastCandle =
-                  previousCandles[
-                    previousCandles.length - 1
-                  ];
-
-
-                // ==========================================
-                // SAME CANDLE
-                //
-                // Current candle-এর price/high/low/volume
-                // update হবে।
-                // ==========================================
-
-                if (
-                  lastCandle.openTime ===
-                  liveCandle.openTime
-                ) {
-
-                  const updatedCandles =
-                    [...previousCandles];
-
-
-                  updatedCandles[
-                    updatedCandles.length - 1
-                  ] = {
-
-                    ...lastCandle,
-
-                    open:
-                      liveCandle.open,
-
-                    high:
-                      liveCandle.high,
-
-                    low:
-                      liveCandle.low,
-
-                    close:
-                      liveCandle.close,
-
-                    volume:
-                      liveCandle.volume,
-
-                    closeTime:
-                      liveCandle.closeTime,
-
-                  };
-
-
-                  return updatedCandles;
-                }
-
-
-                // ==========================================
-                // NEW CANDLE
-                //
-                // Previous candle close হয়ে গেলে নতুন candle
-                // array-এর শেষে যোগ হবে।
-                // ==========================================
-
-                return [
-                  ...previousCandles,
-
-                  {
-                    openTime:
-                      liveCandle.openTime,
-
-                    open:
-                      liveCandle.open,
-
-                    high:
-                      liveCandle.high,
-
-                    low:
-                      liveCandle.low,
-
-                    close:
-                      liveCandle.close,
-
-                    volume:
-                      liveCandle.volume,
-
-                    closeTime:
-                      liveCandle.closeTime,
-                  },
-                ];
-
-              });
-
-            },
-
-            // ------------------------------------------------
-            // WEBSOCKET ERROR
-            // ------------------------------------------------
-
-            (socketError) => {
-
-              console.error(
-                "AlphaVision → Binance WebSocket Error:",
-                socketError
-              );
-
-            },
-
-            // ------------------------------------------------
-            // WEBSOCKET CONNECTED
-            // ------------------------------------------------
-
-            () => {
-
-              console.log(
-                `AlphaVision → Binance WebSocket Connected: ${selectedSymbol} ${timeframe}`
-              );
-
-            },
-
-            // ------------------------------------------------
-            // WEBSOCKET CLOSED
-            // ------------------------------------------------
-
-            () => {
-
-              console.log(
-                `AlphaVision → Binance WebSocket Disconnected: ${selectedSymbol} ${timeframe}`
-              );
-
-            }
-
-          );
-
-
-      } catch (error) {
-
-        console.error(
-          "AlphaVision → Binance Connection Failed:",
-          error
-        );
-
-
-        if (!cancelled) {
-
-          setError(
-            "Unable to load Binance market data."
-          );
-
-        }
-
-      }
-
+    // Clear the old market immediately.
+    // This prevents BTCUSDT candles from remaining visible
+    // after another market is selected.
+    setCandles([]);
+    setTicker(null);
+    setMarketCap(null);
+    setError(null);
+
+    // Forex is not sent to Binance.
+    if (
+      selectedMarket.category !== "Crypto" ||
+      selectedMarket.source !== "BINANCE"
+    ) {
+      setError(
+        `${activeSymbol} is selected, but live Forex data is not connected yet.`
+      );
+
+      return () => {
+        cancelled = true;
+      };
     }
 
+    async function loadMarketData() {
+      try {
+        const [
+          marketTicker,
+          currentMarketCap,
+          fetchedCandles,
+        ] = await Promise.all([
+          getBinanceTicker(activeSymbol),
+          getMarketCap(activeSymbol),
+          getHistoricalKlines(
+            activeSymbol,
+            timeframe,
+            5000
+          ),
+        ]);
 
-    // ========================================================
-    // START
-    // ========================================================
+        if (cancelled) return;
 
-    loadBinanceData();
+        setTicker(marketTicker);
+        setMarketCap(currentMarketCap);
+        setCandles(fetchedCandles);
 
+        socket = createBinanceKlineStream(
+          activeSymbol,
+          timeframe,
 
-    // ========================================================
-    // CLEANUP
-    //
-    // Symbol / timeframe change হলে পুরোনো WebSocket বন্ধ হবে।
-    // ========================================================
+          (liveCandle: BinanceKlineUpdate) => {
+            if (cancelled) return;
+
+            setTicker((previousTicker) => {
+              if (!previousTicker) {
+                return previousTicker;
+              }
+
+              const baselinePrice =
+                previousTicker.price -
+                previousTicker.priceChange;
+
+              const newPriceChange =
+                liveCandle.close -
+                baselinePrice;
+
+              const newPriceChangePercent =
+                baselinePrice !== 0
+                  ? (newPriceChange /
+                      baselinePrice) *
+                    100
+                  : previousTicker.priceChangePercent;
+
+              return {
+                ...previousTicker,
+                price: liveCandle.close,
+                priceChange: newPriceChange,
+                priceChangePercent:
+                  newPriceChangePercent,
+              };
+            });
+
+            setCandles((previousCandles) => {
+              const nextCandle: BinanceCandle = {
+                openTime: liveCandle.openTime,
+                open: liveCandle.open,
+                high: liveCandle.high,
+                low: liveCandle.low,
+                close: liveCandle.close,
+                volume: liveCandle.volume,
+                closeTime: liveCandle.closeTime,
+              };
+
+              if (previousCandles.length === 0) {
+                return [nextCandle];
+              }
+
+              const lastIndex =
+                previousCandles.length - 1;
+
+              const lastCandle =
+                previousCandles[lastIndex];
+
+              // Current candle update.
+              if (
+                lastCandle.openTime ===
+                nextCandle.openTime
+              ) {
+                const updated = [
+                  ...previousCandles,
+                ];
+
+                updated[lastIndex] =
+                  nextCandle;
+
+                return updated;
+              }
+
+              // New candle.
+              return [
+                ...previousCandles,
+                nextCandle,
+              ].slice(-5000);
+            });
+          },
+
+          (socketError) => {
+            console.error(
+              `AlphaVision → Binance WebSocket Error: ${activeSymbol} ${timeframe}`,
+              socketError
+            );
+
+            if (!cancelled) {
+              setError(
+                `Realtime connection failed for ${activeSymbol}.`
+              );
+            }
+          },
+
+          () => {
+            console.log(
+              `AlphaVision → Binance WebSocket Connected: ${activeSymbol} ${timeframe}`
+            );
+          },
+
+          () => {
+            console.log(
+              `AlphaVision → Binance WebSocket Disconnected: ${activeSymbol} ${timeframe}`
+            );
+          }
+        );
+      } catch (loadError) {
+        console.error(
+          "AlphaVision → Market data load failed:",
+          loadError
+        );
+
+        if (!cancelled) {
+          setError(
+            `Unable to load ${activeSymbol} market data.`
+          );
+        }
+      }
+    }
+
+    void loadMarketData();
 
     return () => {
-
       cancelled = true;
 
-
       if (socket) {
-
         socket.close();
-
         socket = null;
-
       }
-
     };
-
   }, [
-    selectedSymbol,
+    activeSymbol,
+    selectedMarket.category,
+    selectedMarket.source,
     timeframe,
   ]);
 
-
-  // ==========================================================
-  // PAGE UI
-  // ==========================================================
-
   return (
-
     <main className="min-h-full">
-
-      {/* ======================================================
-          PAGE HEADER
-      ======================================================= */}
-
       <ChartHeader />
 
-
-      {/* ======================================================
-          MAIN CHART CONTAINER
-      ======================================================= */}
-
       <section className="overflow-hidden rounded-xl border border-slate-700 bg-slate-800/60">
-
-
-        {/* ====================================================
-            CHART TOOLBAR
-        ===================================================== */}
-
         <ChartToolbar
-          symbol={selectedSymbol}
+          symbol={selectedMarket.symbol}
+          marketName={selectedMarket.name}
+          category={selectedMarket.category}
           timeframe={timeframe}
           onTimeframeChange={setTimeframe}
           price={ticker?.price ?? null}
@@ -504,45 +251,29 @@ setMarketCap(
           }
         />
 
-
-        {/* ====================================================
-            ERROR MESSAGE
-        ===================================================== */}
-
         {error && (
-
-          <div className="border-b border-red-500/20 bg-red-500/5 px-4 py-2 text-xs text-red-400">
-
+          <div
+            className={`border-b px-4 py-2 text-xs ${
+              selectedMarket.category === "Forex"
+                ? "border-amber-500/20 bg-amber-500/5 text-amber-400"
+                : "border-red-500/20 bg-red-500/5 text-red-400"
+            }`}
+          >
             {error}
-
           </div>
-
         )}
 
-
-        {/* ====================================================
-            PRICE CHART
-        ===================================================== */}
-
         <PriceChart
+          key={`${selectedMarket.id}-${timeframe}`}
           timeframe={timeframe}
           candles={candles}
         />
 
-
-        {/* ====================================================
-            MARKET STATISTICS
-        ===================================================== */}
-
-  <MarketStats
-  ticker={ticker}
-  marketCap={marketCap}
-/>
-
+        <MarketStats
+          ticker={ticker}
+          marketCap={marketCap}
+        />
       </section>
-
     </main>
-
   );
-
 }

@@ -1,24 +1,16 @@
 /**
- * -------------------------------------------------------
- * Component Name : Header
- * Description    : Top application bar.
- *                  Contains:
- *                  - Page title
- *                  - Global search
- *                  - Active trading pair selector
- *                  - Notifications
- *                  - Settings
- *                  - User avatar
+ * ============================================================
+ * HEADER
+ * AlphaVision
  *
- *                  Symbol selector এখন functional।
- *                  পরবর্তী ধাপে selected symbol-কে
- *                  Binance chart data-এর সাথে connect করা হবে।
- *
- * Author         : AlphaVision Team
- * -------------------------------------------------------
+ * IMPORTANT:
+ * Header does NOT keep its own selected symbol.
+ * AppLayout owns the selected MarketInstrument and passes it here.
+ * This keeps Header + ChartsPage synchronized.
+ * ============================================================
  */
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 
 import {
@@ -30,146 +22,117 @@ import {
   Square,
   X,
   Check,
+  Search,
 } from "lucide-react";
 
 import SearchInput from "../Common/SearchInput";
+import {
+  DEFAULT_MARKET,
+  forexMarkets,
+  getMarketCatalog,
+  type MarketCategory,
+  type MarketInstrument,
+} from "../../services/marketCatalog";
 
-// ============================================================
-// ELECTRON DRAG STYLE
-// ============================================================
+type HeaderProps = {
+  selectedMarket?: MarketInstrument;
+  onMarketChange?: (market: MarketInstrument) => void;
+};
 
 type DragStyle = CSSProperties & {
   WebkitAppRegion?: "drag" | "no-drag";
 };
 
-
-// ============================================================
-// MARKET SYMBOL TYPE
-// ============================================================
-//
-// ভবিষ্যতে Binance API থেকে এই structure আরও বড় করা যাবে।
-// ============================================================
-
-export type MarketSymbol = {
-  symbol: string;
-  name: string;
-};
-
-
-// ============================================================
-// AVAILABLE MARKET SYMBOLS
-// ============================================================
-//
-// আপাতত static list।
-// পরবর্তী ধাপে Binance data-এর সাথে connect করা হবে।
-// ============================================================
-
-const marketSymbols: MarketSymbol[] = [
-  {
-    symbol: "BTCUSDT",
-    name: "Bitcoin / Tether",
-  },
-
-  {
-    symbol: "ETHUSDT",
-    name: "Ethereum / Tether",
-  },
-
-  {
-    symbol: "BNBUSDT",
-    name: "BNB / Tether",
-  },
-
-  {
-    symbol: "SOLUSDT",
-    name: "Solana / Tether",
-  },
-
-  {
-    symbol: "XRPUSDT",
-    name: "XRP / Tether",
-  },
-
-  {
-    symbol: "ADAUSDT",
-    name: "Cardano / Tether",
-  },
-
-  {
-    symbol: "MATICUSDT",
-    name: "Polygon / Tether",
-  },
-];
-
-
-// ============================================================
-// HEADER COMPONENT
-// ============================================================
-
-interface HeaderProps {
-  selectedSymbol: MarketSymbol;
-  onSymbolChange: (symbol: MarketSymbol) => void;
-}
-
-function Header({
-  selectedSymbol,
-  onSymbolChange,
+export default function Header({
+  selectedMarket = DEFAULT_MARKET,
+  onMarketChange,
 }: HeaderProps) {
-
-  // ==========================================================
-  // SYMBOL DROPDOWN STATE
-  // ==========================================================
-  //
-  // dropdown open / close control করবে।
-  // ==========================================================
-
-  const [isSymbolMenuOpen, setIsSymbolMenuOpen] =
+  const [isMarketMenuOpen, setIsMarketMenuOpen] = useState(false);
+  const [activeCategory, setActiveCategory] =
+    useState<MarketCategory>("Crypto");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [markets, setMarkets] =
+    useState<MarketInstrument[]>([]);
+  const [isLoadingMarkets, setIsLoadingMarkets] =
     useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
 
+    setIsLoadingMarkets(true);
 
+    void getMarketCatalog()
+      .then((catalog) => {
+        if (!cancelled) {
+          setMarkets(catalog);
+        }
+      })
+      .catch((error) => {
+        console.error(
+          "AlphaVision → Market catalog failed:",
+          error
+        );
 
-  // ==========================================================
-  // SYMBOL SELECT HANDLER
-  // ==========================================================
-  //
-  // User dropdown থেকে symbol select করলে:
-  //
-  // 1. selected symbol update হবে
-  // 2. dropdown বন্ধ হবে
-  //
-  // পরবর্তী ধাপে এখান থেকেই global market state
-  // update করা হবে।
-  // ==========================================================
+        if (!cancelled) {
+          setMarkets(forexMarkets);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingMarkets(false);
+        }
+      });
 
- const handleSymbolSelect = (symbol: MarketSymbol) => {
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  onSymbolChange(symbol);
+  const visibleMarkets = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
 
-  setIsSymbolMenuOpen(false);
+    return markets.filter((market) => {
+      if (market.category !== activeCategory) {
+        return false;
+      }
 
-};
+      if (!query) {
+        return true;
+      }
 
+      return (
+        market.symbol.toLowerCase().includes(query) ||
+        market.name.toLowerCase().includes(query)
+      );
+    });
+  }, [markets, activeCategory, searchTerm]);
 
-  // ==========================================================
-  // HEADER UI
-  // ==========================================================
+  const handleCategoryChange = (
+    category: MarketCategory
+  ) => {
+    setActiveCategory(category);
+    setSearchTerm("");
+  };
+
+  const handleMarketSelect = (
+    market: MarketInstrument
+  ) => {
+    // This is the important connection:
+    // Header -> AppLayout -> ChartsPage.
+    onMarketChange?.(market);
+    setIsMarketMenuOpen(false);
+    setSearchTerm("");
+  };
 
   return (
-
     <header className="app-shell__header bg-background border-b border-border flex flex-col">
-
-      {/* ======================================================
-          FRAMELESS WINDOW CONTROL STRIP
-      ======================================================= */}
-
+      {/* Window controls */}
       <div
         className="h-4 flex items-center justify-end gap-3 px-4"
         style={{
           WebkitAppRegion: "drag",
         } as DragStyle}
       >
-
         <Square
           size={11}
           strokeWidth={2}
@@ -187,24 +150,11 @@ function Header({
             WebkitAppRegion: "no-drag",
           } as DragStyle}
         />
-
       </div>
 
-
-      {/* ======================================================
-          MAIN HEADER ROW
-      ======================================================= */}
-
       <div className="flex-1 flex items-center justify-between gap-6 px-6">
-
-
-        {/* ====================================================
-            LEFT SIDE
-            Menu + Page Title
-        ===================================================== */}
-
+        {/* Left */}
         <div className="flex items-center gap-3 flex-shrink-0">
-
           <Menu
             size={20}
             strokeWidth={2}
@@ -214,362 +164,206 @@ function Header({
           <h1 className="text-[16px] font-semibold text-text">
             Dashboard
           </h1>
-
         </div>
 
-
-        {/* ====================================================
-            CENTER
-            GLOBAL SEARCH
-        ===================================================== */}
-
+        {/* Search */}
         <div className="flex-1 flex justify-center">
-
           <SearchInput />
-
         </div>
 
-
-        {/* ====================================================
-            RIGHT SIDE
-            Symbol Selector + Actions
-        ===================================================== */}
-
+        {/* Right */}
         <div className="flex items-center gap-4 flex-shrink-0">
-
-
-          {/* ==================================================
-              SYMBOL SELECTOR
-          ================================================== */}
-
+          {/* Shared market selector */}
           <div className="relative">
-
-
-            {/* ================================================
-                SELECTED SYMBOL BUTTON
-            ================================================= */}
-
             <button
               type="button"
               onClick={() =>
-                setIsSymbolMenuOpen(
+                setIsMarketMenuOpen(
                   (previous) => !previous
                 )
               }
-              className="
-                flex items-center gap-2
-                bg-card
-                border border-border
-                rounded-lg
-                pl-2
-                pr-3
-                py-1.5
-                hover:border-blue-500
-                transition
-              "
+              className="flex items-center gap-2 bg-card border border-border rounded-lg pl-2 pr-3 py-1.5 hover:border-blue-500 transition"
             >
-
-              {/* Symbol Icon */}
-
               <span className="w-5 h-5 rounded-full bg-warning flex items-center justify-center">
-
                 <Bitcoin
                   size={13}
                   strokeWidth={2.5}
                   className="text-white"
                 />
-
               </span>
-
-
-              {/* Selected Symbol */}
 
               <span className="text-sm font-medium text-text">
-
-                {selectedSymbol.symbol}
-
+                {selectedMarket.symbol}
               </span>
-
-
-              {/* Dropdown Arrow */}
 
               <ChevronDown
                 size={14}
                 strokeWidth={2}
-                className={`
-                  text-muted
-                  transition-transform
-                  ${
-                    isSymbolMenuOpen
-                      ? "rotate-180"
-                      : ""
-                  }
-                `}
+                className={`text-muted transition-transform ${
+                  isMarketMenuOpen
+                    ? "rotate-180"
+                    : ""
+                }`}
               />
-
             </button>
 
-
-            {/* =================================================
-                SYMBOL DROPDOWN MENU
-            ================================================= */}
-
-            {isSymbolMenuOpen && (
-
-              <div
-                className="
-                  absolute
-                  right-0
-                  top-full
-                  mt-2
-                  z-50
-                  w-64
-                  rounded-xl
-                  border
-                  border-border
-                  bg-card
-                  shadow-xl
-                  overflow-hidden
-                "
-              >
-
-
-                {/* ==========================================
-                    DROPDOWN HEADER
-                =========================================== */}
-
-                <div className="px-4 py-3 border-b border-border">
-
-                  <p className="text-xs font-medium text-muted">
+            {isMarketMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 z-50 w-[340px] overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+                <div className="px-3 pt-3 pb-2 border-b border-border">
+                  <p className="text-xs font-semibold text-text">
                     Select Market
                   </p>
 
+                  {/* Category tabs */}
+                  <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-slate-950/60 p-1">
+                    {(["Crypto", "Forex"] as MarketCategory[]).map(
+                      (category) => (
+                        <button
+                          key={category}
+                          type="button"
+                          onClick={() =>
+                            handleCategoryChange(
+                              category
+                            )
+                          }
+                          className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                            activeCategory === category
+                              ? "bg-blue-600 text-white"
+                              : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                          }`}
+                        >
+                          {category}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  {/* Search */}
+                  <div className="relative mt-2">
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+
+                    <input
+                      value={searchTerm}
+                      onChange={(event) =>
+                        setSearchTerm(
+                          event.target.value
+                        )
+                      }
+                      placeholder={
+                        activeCategory === "Crypto"
+                          ? "Search crypto..."
+                          : "Search forex..."
+                      }
+                      className="w-full rounded-md border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-white outline-none placeholder:text-slate-600 focus:border-blue-500"
+                    />
+                  </div>
                 </div>
 
+                <div className="max-h-[430px] overflow-y-auto p-1.5">
+                  {isLoadingMarkets &&
+                  visibleMarkets.length === 0 ? (
+                    <div className="px-3 py-8 text-center text-xs text-slate-500">
+                      Loading {activeCategory.toLowerCase()} markets...
+                    </div>
+                  ) : visibleMarkets.length === 0 ? (
+                    <div className="px-3 py-8 text-center text-xs text-slate-500">
+                      No market found.
+                    </div>
+                  ) : (
+                    visibleMarkets.map((market) => {
+                      const isSelected =
+                        market.id === selectedMarket.id;
 
-                {/* ==========================================
-                    SYMBOL LIST
-                =========================================== */}
-
-                <div className="p-1.5">
-
-
-                  {marketSymbols.map((market) => {
-
-                    const isSelected =
-                      market.symbol ===
-                      selectedSymbol.symbol;
-
-
-                    return (
-
-                      <button
-                        key={market.symbol}
-                        type="button"
-                        onClick={() =>
-                          handleSymbolSelect(market)
-                        }
-                        className={`
-                          w-full
-                          flex
-                          items-center
-                          justify-between
-                          gap-3
-                          rounded-lg
-                          px-3
-                          py-2.5
-                          text-left
-                          transition
-                          ${
+                      return (
+                        <button
+                          key={market.id}
+                          type="button"
+                          onClick={() =>
+                            handleMarketSelect(
+                              market
+                            )
+                          }
+                          className={`w-full flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
                             isSelected
                               ? "bg-blue-600/15"
                               : "hover:bg-slate-700/50"
-                          }
-                        `}
-                      >
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-7 h-7 shrink-0 rounded-full bg-slate-700 flex items-center justify-center text-[10px] font-semibold text-white">
+                              {market.baseAsset.slice(
+                                0,
+                                2
+                              )}
+                            </span>
 
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-text">
+                                {market.symbol}
+                              </div>
 
-                        {/* ==================================
-                            SYMBOL INFORMATION
-                        =================================== */}
-
-                        <div className="flex items-center gap-3">
-
-
-                          {/* Coin Icon */}
-
-                          <span
-                            className="
-                              w-7
-                              h-7
-                              rounded-full
-                              bg-slate-700
-                              flex
-                              items-center
-                              justify-center
-                              text-xs
-                              font-semibold
-                              text-white
-                            "
-                          >
-                            {market.symbol.charAt(0)}
-                          </span>
-
-
-                          {/* Name */}
-
-                          <div>
-
-                            <div className="text-sm font-medium text-text">
-
-                              {market.symbol}
-
+                              <div className="text-[11px] text-muted truncate">
+                                {market.name}
+                              </div>
                             </div>
-
-                            <div className="text-[11px] text-muted">
-
-                              {market.name}
-
-                            </div>
-
                           </div>
 
-                        </div>
-
-
-                        {/* ==================================
-                            SELECTED CHECK
-                        =================================== */}
-
-                        {isSelected && (
-
-                          <Check
-                            size={16}
-                            className="text-blue-500"
-                          />
-
-                        )}
-
-                      </button>
-
-                    );
-
-                  })}
-
+                          {isSelected && (
+                            <Check
+                              size={16}
+                              className="shrink-0 text-blue-500"
+                            />
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
 
+                {activeCategory === "Forex" && (
+                  <div className="border-t border-border px-3 py-2 text-[10px] leading-4 text-slate-500">
+                    Forex symbols are available in the
+                    catalog. Live Forex candles require a
+                    Forex market-data provider.
+                  </div>
+                )}
               </div>
-
             )}
-
           </div>
-
-
-          {/* ==================================================
-              NOTIFICATIONS
-          ================================================== */}
 
           <button
             type="button"
             className="relative text-muted hover:text-text"
           >
+            <Bell size={19} strokeWidth={2} />
 
-            <Bell
-              size={19}
-              strokeWidth={2}
-            />
-
-            <span
-              className="
-                absolute
-                -top-1.5
-                -right-1.5
-                w-4
-                h-4
-                rounded-full
-                bg-danger
-                text-white
-                text-[10px]
-                font-semibold
-                flex
-                items-center
-                justify-center
-              "
-            >
+            <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-danger text-white text-[10px] font-semibold flex items-center justify-center">
               3
             </span>
-
           </button>
-
-
-          {/* ==================================================
-              SETTINGS
-          ================================================== */}
 
           <button
             type="button"
             className="text-muted hover:text-text"
           >
-
             <Settings
               size={19}
               strokeWidth={2}
             />
-
           </button>
 
-
-          {/* ==================================================
-              USER AVATAR
-          ================================================== */}
-
-          <div
-            className="
-              relative
-              w-8
-              h-8
-              rounded-full
-              bg-card
-              border
-              border-border
-              flex
-              items-center
-              justify-center
-            "
-          >
-
+          <div className="relative w-8 h-8 rounded-full bg-card border border-border flex items-center justify-center">
             <span className="text-xs font-semibold text-text">
               A
             </span>
 
-            <span
-              className="
-                absolute
-                -bottom-0.5
-                -right-0.5
-                w-2.5
-                h-2.5
-                rounded-full
-                bg-success
-                border-2
-                border-background
-              "
-            />
-
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-success border-2 border-background" />
           </div>
-
         </div>
-
       </div>
-
     </header>
-
   );
 }
-
-
-// ============================================================
-// EXPORT
-// ============================================================
-
-export default Header;

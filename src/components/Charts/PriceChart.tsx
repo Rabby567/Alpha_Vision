@@ -50,6 +50,7 @@ export type BinanceCandle = {
   close: number;
   volume: number;
   openTime?: number;
+  closeTime?: number;
 };
 
 export type IndicatorSettings = {
@@ -128,6 +129,20 @@ export default function PriceChart({
 
   const [selectedCandle, setSelectedCandle] =
     useState<number | null>(null);
+
+  // Live candle countdown clock. Updates once per second.
+  const [currentTimeMs, setCurrentTimeMs] =
+    useState(() => Date.now());
+
+  useEffect(() => {
+    const timerId = window.setInterval(() => {
+      setCurrentTimeMs(Date.now());
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, []);
 
   const isDragging = useRef(false);
   const dragMoved = useRef(false);
@@ -384,10 +399,15 @@ export default function PriceChart({
   // ----------------------------------------------------------
 
   const chartWidth = 1000;
-  const chartHeight = 330;
+  const chartHeight = 300;
   const volumeHeight = 55;
   const candleAreaHeight =
     chartHeight - volumeHeight;
+
+  // When the indicator drawer is open, reserve a fixed area on the
+  // right side of the chart so the drawer never covers the latest
+  // candles. The chart keeps using the same SVG coordinate system.
+  const chartRightReserve = showIndicatorMenu ? 286 : 56;
 
   const { maxPrice, priceRange } =
     useMemo(() => {
@@ -649,6 +669,89 @@ export default function PriceChart({
           candleSpacing +
         candleSpacing / 2
       : 0;
+
+  // ----------------------------------------------------------
+  // Live candle countdown
+  // ----------------------------------------------------------
+  const latestCandle =
+    candles[candles.length - 1] ?? null;
+
+  const latestCandleGlobalIndex =
+    candles.length - 1;
+
+  const latestCandleLocalIndex =
+    latestCandleGlobalIndex >= 0
+      ? latestCandleGlobalIndex -
+        Math.max(
+          0,
+          Math.min(
+            safeViewStart,
+            Math.max(
+              0,
+              candles.length - visibleCount
+            )
+          )
+        )
+      : -1;
+
+  const latestCandleIsVisible =
+    latestCandleLocalIndex >= 0 &&
+    latestCandleLocalIndex < visibleCandles.length;
+
+  const latestCandleX =
+    latestCandleIsVisible
+      ? latestCandleLocalIndex *
+          candleSpacing +
+        candleSpacing / 2
+      : 0;
+
+  const countdownMs =
+    latestCandle?.closeTime !== undefined
+      ? Math.max(
+          0,
+          latestCandle.closeTime -
+            currentTimeMs
+        )
+      : 0;
+
+  const countdownTotalSeconds =
+    Math.ceil(countdownMs / 1000);
+
+  const countdownText = (() => {
+    const totalSeconds =
+      countdownTotalSeconds;
+
+    if (
+      timeframe === "4H" ||
+      timeframe === "1D"
+    ) {
+      const hours = Math.floor(
+        totalSeconds / 3600
+      );
+      const minutes = Math.floor(
+        (totalSeconds % 3600) / 60
+      );
+      const seconds =
+        totalSeconds % 60;
+
+      return [
+        String(hours).padStart(2, "0"),
+        String(minutes).padStart(2, "0"),
+        String(seconds).padStart(2, "0"),
+      ].join(":");
+    }
+
+    const minutes = Math.floor(
+      totalSeconds / 60
+    );
+    const seconds =
+      totalSeconds % 60;
+
+    return [
+      String(minutes).padStart(2, "0"),
+      String(seconds).padStart(2, "0"),
+    ].join(":");
+  })();
 
   // ----------------------------------------------------------
   // Formatting
@@ -916,7 +1019,7 @@ export default function PriceChart({
         </button>
 
         {showIndicatorMenu && (
-          <div className="absolute right-0 mt-2 w-64 max-h-[330px] overflow-y-auto rounded-lg border border-slate-700 bg-slate-800/98 p-2.5 shadow-2xl">
+          <div className="absolute right-0 mt-2 w-64 max-h-[290px] overflow-y-auto rounded-lg border border-slate-700 bg-slate-800/98 p-2.5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-semibold text-white">
                 Technical Indicators
@@ -1226,7 +1329,10 @@ export default function PriceChart({
       )}
 
       {/* Y axis */}
-      <div className="absolute right-3 top-6 flex h-[275px] flex-col justify-between text-[11px] text-slate-500">
+      <div
+        className="absolute top-6 flex h-[275px] flex-col justify-between text-[11px] text-slate-500"
+        style={{ right: `${chartRightReserve - 4}px` }}
+      >
         {yAxisLabels.map(
           (price, index) => (
             <span key={index}>
@@ -1241,7 +1347,10 @@ export default function PriceChart({
       </div>
 
       {/* Grid */}
-      <div className="absolute inset-x-0 top-6 h-[275px] pr-14">
+      <div
+        className="absolute left-0 top-6 h-[275px] pr-14"
+        style={{ right: `${chartRightReserve}px` }}
+      >
         {[0, 1, 2, 3, 4].map(
           (line) => (
             <div
@@ -1258,7 +1367,10 @@ export default function PriceChart({
       {/* Chart SVG */}
       <svg
         ref={svgRef}
-        className="absolute left-0 top-6 h-[330px] w-[calc(100%-56px)] cursor-crosshair"
+        className="absolute left-0 top-6 h-[330px] cursor-crosshair"
+        style={{
+          width: `calc(100% - ${chartRightReserve}px)`,
+        }}
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
         preserveAspectRatio="none"
         onMouseMove={handleMouseMove}
@@ -1401,6 +1513,54 @@ export default function PriceChart({
             );
           }
         )}
+
+        {/* Live candle countdown */}
+        {latestCandleIsVisible &&
+          latestCandle && (
+            <g
+              pointerEvents="none"
+              aria-label={`Current candle closes in ${countdownText}`}
+            >
+              <rect
+                x={Math.max(
+                  4,
+                  Math.min(
+                    chartWidth - 58,
+                    latestCandleX - 29
+                  )
+                )}
+                y={Math.max(
+                  4,
+                  priceToY(
+                    latestCandle.high
+                  ) - 28
+                )}
+                width="58"
+                height="18"
+                rx="4"
+                fill="#0f172a"
+                stroke="#334155"
+                strokeWidth="1"
+                opacity="0.96"
+              />
+
+              <text
+                x={latestCandleX}
+                y={Math.max(
+                  16.5,
+                  priceToY(
+                    latestCandle.high
+                  ) - 15.5
+                )}
+                textAnchor="middle"
+                fontSize="10"
+                fontWeight="600"
+                fill="#e2e8f0"
+              >
+                {countdownText}
+              </text>
+            </g>
+          )}
 
         {/* Candles */}
         {visibleCandles.map(
@@ -1569,7 +1729,10 @@ export default function PriceChart({
       </svg>
 
       {/* X axis */}
-      <div className="absolute bottom-4 left-4 right-16 flex justify-between text-[11px] text-slate-500">
+      <div
+        className="absolute bottom-4 left-4 flex justify-between text-[11px] text-slate-500"
+        style={{ right: `${chartRightReserve + 8}px` }}
+      >
         {xAxisLabels.map(
           (label, index) => (
             <span key={index}>
@@ -1581,7 +1744,10 @@ export default function PriceChart({
 
       {/* Indicator legend */}
       {(smaEnabled || emaEnabled) && (
-        <div className="absolute bottom-[68px] right-16 z-20 flex items-center gap-3 rounded-md border border-slate-800 bg-slate-900/70 px-2 py-1 text-[10px]">
+        <div
+          className="absolute bottom-[68px] z-20 flex items-center gap-3 rounded-md border border-slate-800 bg-slate-900/70 px-2 py-1 text-[10px]"
+          style={{ right: `${chartRightReserve + 8}px` }}
+        >
           {smaEnabled && (
             <span className="flex items-center gap-1.5 text-slate-400">
               <span
