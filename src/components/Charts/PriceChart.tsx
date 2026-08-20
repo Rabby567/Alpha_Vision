@@ -946,7 +946,7 @@ export default function PriceChart({
   // ----------------------------------------------------------
 
   return (
-    <div className="relative h-[430px] w-full overflow-hidden bg-slate-900/40">
+    <div className="relative h-[650px] w-full overflow-hidden bg-slate-900/40">
       {/* Header controls */}
       <div className="absolute left-4 top-4 z-30 flex items-center gap-2">
         <div className="rounded-md border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-[11px] font-medium text-slate-300">
@@ -1330,7 +1330,7 @@ export default function PriceChart({
 
       {/* Y axis */}
       <div
-        className="absolute top-6 flex h-[275px] flex-col justify-between text-[11px] text-slate-500"
+        className="absolute top-6 flex h-[495px] flex-col justify-between text-[11px] text-slate-500"
         style={{ right: `${chartRightReserve - 4}px` }}
       >
         {yAxisLabels.map(
@@ -1348,7 +1348,7 @@ export default function PriceChart({
 
       {/* Grid */}
       <div
-        className="absolute left-0 top-6 h-[275px] pr-14"
+        className="absolute left-0 top-6 h-[495px] pr-14"
         style={{ right: `${chartRightReserve}px` }}
       >
         {[0, 1, 2, 3, 4].map(
@@ -1367,7 +1367,7 @@ export default function PriceChart({
       {/* Chart SVG */}
       <svg
         ref={svgRef}
-        className="absolute left-0 top-6 h-[330px] cursor-crosshair"
+        className="absolute left-0 top-6 h-[550px] cursor-crosshair"
         style={{
           width: `calc(100% - ${chartRightReserve}px)`,
         }}
